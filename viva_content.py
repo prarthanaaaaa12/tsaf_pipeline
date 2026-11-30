@@ -1,0 +1,35 @@
+VIVA_QA = [
+("Why is audio amplitude a non-stationary time series?","Musical sections change loudness, rhythm, tone and variance over time, violating constant mean and variance assumptions."),
+("Why use RMS energy instead of raw waveform amplitude?","RMS compresses signed samples into a robust non-negative measure of local acoustic power and reduces waveform-scale noise."),
+("What does stationarity mean?","A weakly stationary process has time-invariant mean, variance and autocovariance for fixed lag."),
+("What is the null hypothesis of ADF?","The series contains a unit root and is non-stationary; rejection supports stationarity."),
+("How does differencing remove a unit root?","The operator Δ=(1-L) replaces y_t with y_t-y_(t-1), removing a stochastic trend in an integrated process."),
+("What is the difference between ACF and PACF?","ACF includes direct and indirect correlation at a lag; PACF measures correlation after removing intermediate-lag effects."),
+("How is ARIMA(p,d,q) formulated?","(1-Σφ_iL^i)(1-L)^d y_t=(1+Σθ_jL^j)ε_t, combining autoregression, differencing and moving average terms."),
+("What is AIC?","AIC=-2logL+2k penalizes poor fit and model complexity, allowing parsimonious model selection."),
+("Why is chronological splitting necessary?","Random splitting creates future leakage; chronological holdout preserves time causality."),
+("What is the 80/20 split used for?","The first 80% estimates parameters and the final 20% provides an unseen out-of-sample benchmark."),
+("When can ARIMA fail?","Short, highly non-linear or discontinuous series can have too few observations or poorly identified parameters."),
+("What is SES?","Simple Exponential Smoothing recursively weights recent observations more heavily using α."),
+("What is Holt's method?","Holt extends exponential smoothing with a separate smoothing equation for the local trend."),
+("What is SARIMA?","SARIMA adds seasonal autoregressive, differencing and moving-average terms operating at cycle period s."),
+("Why may SARIMA be infeasible for 6–15 second audio?","Short recordings may contain fewer than three complete cycle periods, making seasonal parameters unstable."),
+("What is SMA?","SMA_t=(1/k)Σy_(t-k+1:t) is a local average that suppresses jitter and preserves slower structure."),
+("What is ZCR?","ZCR is the proportion of sign changes and is useful for distinguishing percussive/noisy versus tonal frames."),
+("What is spectral centroid?","It is the energy-weighted mean frequency and describes perceived brightness."),
+("What is MAE?","MAE is the mean absolute difference between predicted and actual RMS frames."),
+("What is RMSE?","RMSE is the square root of mean squared error and gives stronger weight to large forecast errors."),
+("Why does the system forecast RMS rather than raw audio?","RMS is a low-dimensional stochastic feature suitable for econometric models; waveforms are high-frequency and not independently linearly predictable."),
+("What is OLS trend regression?","OLS minimizes Σ(y_t-β0-β1t)^2 to estimate a linear time trend."),
+("How are candidate p and q suggested?","PACF cutoff suggests p and ACF cutoff suggests q, subject to AIC and residual diagnostics."),
+("What is Bartlett confidence band?","For white noise it approximates ±1.96/√N, identifying lags with statistically meaningful autocorrelation."),
+("What does R² show?","R² is the fraction of RMS variance explained by linear time, not a causal guarantee."),
+("How is clipping prevented?","A conservative peak limiter scales the complete mix to 95% amplitude before 16-bit PCM export."),
+("Why should model results be auditable?","CSV exports, explicit holdouts, equations and plots allow repeatable academic inspection."),
+("What are limitations of synthetic singing?","A local signal generator cannot guarantee a studio-quality identity or natural lyric pronunciation without trained singing models."),
+("What does vocal ducking do?","It reduces backing energy during vocal passages so lyrics remain intelligible."),
+("What real-world data could improve the project?","High-quality aligned lyric-audio corpora, musical F0 contours and recording-industry stems could train more natural neural synthesizers.")
+]
+
+def viva_markdown():
+    return "\n\n".join([f"### {i+1}. {q}\n\n**Answer:** {a}" for i,(q,a) in enumerate(VIVA_QA)])
