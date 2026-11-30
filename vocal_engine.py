@@ -10,10 +10,10 @@ from scipy.signal import resample_poly
 SR = 24000
 
 voice_profiles = {
-    "High Adult Female": ("en-US-AriaNeural", "+2", "-4%", "bright"),
-    "Medium Adult Female": ("en-US-AvaNeural", "-2", "-2%", "warm"),
-    "Low Adult Female": ("en-US-JennyNeural", "-5", "-6%", "deep"),
-    "Hoarse Adult Voice": ("en-US-GuyNeural", "-4", "-8%", "raspy"),
+    "Western Female Low Pitch": ("en-US-JennyNeural", "-6", "-6%", "western-low"),
+    "Western Male High Hoarse": ("en-US-GuyNeural", "+1", "-10%", "western-hoarse"),
+    "Indian Female High Pitch": ("en-IN-NeerjaNeural", "+5", "-2%", "indian-high"),
+    "Indian Male Low Hoarse": ("en-IN-PrabhatNeural", "-8", "-10%", "indian-hoarse"),
 }
 
 

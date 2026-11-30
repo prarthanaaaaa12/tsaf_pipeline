@@ -98,6 +98,7 @@ def make_genre(duration,genre,speed,seed=3216):
         "Rock":{"bpm":124,"root":43,"prog":[0,5,7,3],"lead":"guitar","drums":"rock","bass":"rock","scale":[0,2,4,5,7,9]},
         "Pop":{"bpm":104,"root":48,"prog":[0,5,3,7],"lead":"pop","drums":"pop","bass":"pop","scale":[0,2,4,7,9]},
         "Normal":{"bpm":88,"root":48,"prog":[0,5,7,3],"lead":"sitar_violin","drums":"tabla","bass":"violin","scale":[0,2,4,7,9,12]},
+        "Calm":{"bpm":68,"root":45,"prog":[0,3,7,5],"lead":"flute","drums":"soft","bass":"flute","scale":[0,3,5,7,10]},
         "Melancholy":{"bpm":68,"root":45,"prog":[0,3,7,5],"lead":"flute","drums":"soft","bass":"flute","scale":[0,3,5,7,10]},
     }
     c=profiles.get(genre,profiles["Normal"])
@@ -162,7 +163,7 @@ def make_genre(duration,genre,speed,seed=3216):
                 lead=midi_hz(c["root"]+c["scale"][(beat_index//2)%len(c["scale"])]+12)
                 gl=min(int(.32*SR),n-pos)
                 mix[pos:pos+gl]+=violin(lead,gl)*.48
-        elif genre=="Melancholy":
+        elif genre=="Calm":
             lead=midi_hz(c["root"]+c["scale"][(beat_index//2)%len(c["scale"])]+12)
             fl=min(int(.52*SR),n-pos)
             mix[pos:pos+fl]+=flute(lead,fl)*.68

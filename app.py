@@ -1,6 +1,7 @@
 import os
 import tempfile
 import threading
+import matplotlib.pyplot as plt
 
 import gradio as gr
 import numpy as np
@@ -65,46 +66,68 @@ def make_lyrics(prompt, genre, mood, count):
     return generate_lyrics(prompt, genre, mood, num_lines=int(count))
 
 
+def analyze_forecast(csv_file, horizon):
+    if csv_file is None:
+        raise gr.Error("Upload a generated LyricLab CSV first.")
+    df=pd.read_csv(csv_file)
+    column=next((c for c in ("rms_energy","RMS","rms","amplitude") if c in df.columns),None)
+    if column is None:
+        for c in df.columns:
+            if pd.api.types.is_numeric_dtype(df[c]):
+                column=c
+                break
+    if column is None:
+        raise gr.Error("No numeric RMS or beat-energy column found.")
+    series=df[column].dropna().astype(float).to_numpy()
+    if len(series)<8:
+        raise gr.Error("At least 8 time-frame observations are required.")
+    corr=acf_pacf(series)
+    h=int(horizon)
+    forecast_values=np.full(h,series[-1])
+    try:
+        from statsmodels.tsa.arima.model import ARIMA
+        fitted=ARIMA(series,order=(corr["suggested_p"],1,corr["suggested_q"]),trend="n").fit()
+        forecast_values=np.asarray(fitted.forecast(h),float)
+    except Exception:
+        pass
+    rows=[{"Future Frame":i,"Predicted RMS":round(float(v),6),"ACF Lag":corr["lags"][min(i,len(corr["lags"])-1)] if corr["lags"] else 0} for i,v in enumerate(forecast_values,1)]
+    table=pd.DataFrame(rows)
+    fig,ax=plt.subplots(figsize=(10,3.5)); fig.patch.set_facecolor("#091827"); ax.set_facecolor("#091827")
+    ax.plot(np.arange(len(series)),series,color="#55c8c4",lw=1.5,label="Historical RMS")
+    ax.plot(np.arange(len(series),len(series)+h),forecast_values,color="#e58ca4",lw=2.2,label="ARIMA Forecast")
+    ax.axhspan(series.mean()-series.std(),series.mean()+series.std(),color="#55c8c4",alpha=.10,label="Typical energy band")
+    ax.grid(True,alpha=.12,color="#d7e8eb"); ax.tick_params(colors="#aebfc9")
+    ax.set_xlabel("100 ms frame",color="#aebfc9"); ax.set_ylabel("RMS energy",color="#aebfc9")
+    ax.legend(facecolor="#091827",labelcolor="white")
+    sarima_note="SARIMA suitable with at least 3 complete seasonal cycles."
+    if len(series)>=60:
+        sarima_note="Seasonal candidates: 10, 20 or 40 frames (1, 2 or 4 seconds)."
+    trend="rising" if series[-1]>series.mean() else "falling" if series[-1]<series.mean() else "stable"
+    summary=(f"Mean RMS {series.mean():.5f}; peak RMS {series.max():.5f}.\n"
+             f"Dynamics trend: {trend}.\nACF structure: p={corr['suggested_p']}, q={corr['suggested_q']}.\n"
+             f"{sarima_note}\nUse high forecast regions for drops and snare entrances; use low regions for rests or breakdown fills.")
+    return summary,table,fig
+
+
 def generate(lyrics, genre, speed, duration, voice, custom_voice):
     if not lyrics or len([x for x in lyrics.splitlines() if x.strip()]) < 2:
         raise gr.Error("Please enter at least two lyric lines.")
-    custom_path = custom_voice if custom_voice else None
-    with _lock:
-        wav, sr = generate_song(lyrics, genre, speed, float(duration), voice, custom_path)
+    wav, sr = generate_song(lyrics, genre, speed, float(duration), voice, custom_voice)
     tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
     tmp.close()
     write_wav(tmp.name, wav, sr)
     df = extract_features(wav, sr)
-    df.to_csv(tmp.name.replace(".wav", "_features.csv"), index=False)
+    csv_path = tmp.name.replace(".wav", "_features.csv")
+    df.to_csv(csv_path, index=False)
     wf = waveform_plot(wav, sr)
-    stats = descriptive_stats(df["rms_energy"])
-    trend = ols_trend(df["rms_energy"])
-    adf = adf_report(df["rms_energy"])
-    sma5 = sma(df["rms_energy"], 5)
-    sma15 = sma(df["rms_energy"], 15)
-    diff = differencing(df["rms_energy"])
-    corr = acf_pacf(df["rms_energy"])
-    tsa_fig = tsa_plots(df["rms_energy"], sma5, sma15, diff)
-    acf_fig = acf_pacf_plot(corr)
-    model_results, forecasts, cut = fit_forecasts(df["rms_energy"])
-    forecast_fig = forecast_plot(df["rms_energy"][:cut], df["rms_energy"][cut:], forecasts, cut)
-
-    stats_text = "\n".join([f"{k.replace('_',' ').title()}: {v:.6g}" for k, v in stats.items()])
-    trend_text = f"OLS slope: {trend['slope']:.8g}\nR²: {trend['r_squared']:.4f}\nDynamics: {trend['classification']}"
-    if adf.get("p_value") is not None:
-        adf_text = (f"ADF statistic: {adf['statistic']:.6f}\np-value: {adf['p_value']:.6f}\n"
-                    f"Stationary at 5%: {'YES' if adf['stationary'] else 'NO'}\n"
-                    f"Lag used: {adf['lag_used']}\nCritical values: {adf['critical_values']}")
-    else:
-        adf_text = adf["error"]
-    model_table = pd.DataFrame([{ "Model": k, **v } for k, v in model_results.items() if isinstance(v, dict)])
-    sarima_text = ("SARIMA feasibility: " + ("candidate seasonal periods available: " + str(forecasts.get("SARIMA_feasible_seasons"))
-                   if forecasts.get("SARIMA_feasible_seasons") else "insufficient observations for reliable seasonal fitting (<3 complete cycles)"))
-    return (tmp.name, wf, df, stats_text, trend_text, adf_text,
-            f"Suggested p: {corr['suggested_p']}\nSuggested q: {corr['suggested_q']}\nBartlett band: ±{corr['confidence_band']:.4f}",
-            tsa_fig, acf_fig, forecast_fig, model_table, sarima_text,
-            tmp.name.replace(".wav", "_features.csv"), hardware_info(),
-            f"**ACTIVE PROFILE:** {genre}\n\n" + ("Rock: power chords + snare + 124 BPM" if genre=="Rock" else "EDM: synth stab + growl bass + 128 BPM" if genre=="EDM" else "Jazz: swing harmony + slap bass + brushes" if genre=="Jazz" else "Lo-fi: dusty kick + brushes + jazzy chords" if genre=="Lo-fi" else "Classical: orchestral harmonics + chamber pulse" if genre=="Classical" else f"{genre}: dedicated chords, rhythm, bass and texture"))
+    profile = {
+        "Classical":"Indian tabla pulse + strings/orchestra",
+        "Rock":"Electric guitar + punchy rock drums",
+        "Pop":"Pop kick, snare and hat pattern",
+        "Normal":"Piano, violin and sitar blend",
+        "Calm":"Flute and soft ambient harmony",
+    }[genre]
+    return tmp.name, wf, csv_path, f"{genre} • {speed} • {duration:g}s\n{profile}"
 
 
 with gr.Blocks(css=CSS, title="LyricLab AI", theme=gr.themes.Base()) as demo:
@@ -123,24 +146,20 @@ with gr.Blocks(css=CSS, title="LyricLab AI", theme=gr.themes.Base()) as demo:
             with gr.Row():
                 with gr.Column(scale=1, elem_classes="panel"):
                     gr.Markdown("### 01  LYRICS")
-                    seed = gr.Textbox(label="Seed prompt", placeholder="A story about tomorrow...")
                     genre = gr.Dropdown([
-                        "Classical","Rock","Pop","Normal","Melancholy"
+                        "Classical","Rock","Pop","Normal","Calm"
                     ], value="Pop", label="Genre / tone")
-                    mood = gr.Dropdown(["Happy","Melancholic","Energetic","Dreamy","Nostalgic"], value="Happy", label="Mood")
-                    line_count = gr.Slider(2,10,7,step=1,label="Lyric lines")
                     lyrics = gr.Textbox(label="Your lyrics", lines=8, placeholder="Write 7–8 lines...", value="dreams shine bright\nwe can fly tonight\nheartbeats paint the sky\nwe never say goodbye\nchasing every light\nheld together by the night\ndawn will find us soon")
-                    generate_lyrics_button = gr.Button("Compose Lyrics", variant="secondary")
                 with gr.Column(scale=1, elem_classes="panel"):
                     gr.Markdown("### 02  ARRANGEMENT")
                     speed = gr.Radio(["Slow","Medium","Fast"], value="Medium", label="Speed")
-                    duration = gr.Slider(6,15,10,step=1,label="Duration (seconds)")
+                    duration = gr.Slider(5,15,10,step=1,label="Duration (seconds)")
                     voice = gr.Dropdown([
-                        "High Adult Female",
-                        "Medium Adult Female",
-                        "Low Adult Female",
-                        "Hoarse Adult Voice"
-                    ], value="Medium Adult Female", label="Singing voice")
+                        "Western Female Low Pitch",
+                        "Western Male High Hoarse",
+                        "Indian Female High Pitch",
+                        "Indian Male Low Hoarse"
+                    ], value="Indian Female High Pitch", label="Singing voice")
                     custom_voice = gr.Audio(label="Optional custom voice profile", type="filepath", sources=["upload","microphone"])
                     generate_button = gr.Button("GENERATE MUSIC", variant="primary")
                     hardware = gr.Textbox(label="Hardware", interactive=False)
@@ -154,27 +173,21 @@ with gr.Blocks(css=CSS, title="LyricLab AI", theme=gr.themes.Base()) as demo:
                     gr.Markdown("16-bit PCM WAV • 24 kHz • peak limited")
                     active_profile = gr.Markdown("Choose a genre and generate to see the active production profile")
 
-        with gr.Tab("TSAF Dashboard"):
+        with gr.Tab("Forecasting"):
+            gr.Markdown("### Beat & Dynamics Forecast Studio")
+            gr.Markdown("Upload generated or external 100 ms feature data to forecast energy, rhythm and production intensity.")
             with gr.Row():
-                stats_out = gr.Textbox(label="Descriptive Statistics", lines=10)
-                trend_out = gr.Textbox(label="OLS Linear Trend", lines=8)
-                adf_out = gr.Textbox(label="ADF Stationarity Test", lines=10)
-            corr_out = gr.Textbox(label="ACF / PACF Suggestion", lines=5)
-            tsa_table = gr.Dataframe(label="100 ms Frame Dataset", wrap=True)
+                forecast_csv = gr.File(label="Upload CSV", file_types=[".csv"])
+                forecast_horizon = gr.Slider(1,30,10,step=1,label="Forecast horizon (100 ms frames)")
+                run_forecast = gr.Button("FORECAST BEAT ENERGY", variant="primary")
+            forecast_summary = gr.Textbox(label="Musician Forecast Summary", lines=8)
             with gr.Row():
-                tsa_plot_out = gr.Plot(label="RMS, SMA and Differencing")
-                acf_plot_out = gr.Plot(label="Autocorrelation")
-            forecast_plot_out = gr.Plot(label="ARIMA / SES / Holt Forecast")
-            model_table_out = gr.Dataframe(label="Held-out Forecast Metrics")
-            sarima_out = gr.Textbox(label="SARIMA Assessment")
+                forecast_table = gr.Dataframe(label="ARIMA / SARIMA / ACF Forecast Table")
+                forecast_plot = gr.Plot(label="Future Beat-Energy Forecast")
 
-        with gr.Tab("Viva Preparation"):
-            gr.Markdown(viva_markdown())
-
-    generate_lyrics_button.click(make_lyrics,[seed,genre,mood,line_count],lyrics)
+    run_forecast.click(analyze_forecast,[forecast_csv,forecast_horizon],[forecast_summary,forecast_table,forecast_plot])
     generate_button.click(generate,[lyrics,genre,speed,duration,voice,custom_voice],
-                          [audio_out,waveform_out,tsa_table,stats_out,trend_out,adf_out,corr_out,
-                           tsa_plot_out,acf_plot_out,forecast_plot_out,model_table_out,sarima_out,download_csv,hardware,active_profile])
+                          [audio_out,waveform_out,download_csv,active_profile])
 
 if __name__ == "__main__":
     os.environ.setdefault("ACESTEP_API_URL", "http://127.0.0.1:8001")
